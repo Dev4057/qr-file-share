@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <!-- This section is like the brain of our webpage. It holds important settings and links to tools. -->
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Quick Share - QR File Transfer</title>
+
+    <!-- --- EXTERNAL TOOLS --- -->
+    <!-- We are borrowing code from other people to add cool features easily. -->
+
+    <!-- Tailwind CSS: This is a tool for styling. It lets us make the page look good without writing a lot of custom CSS. -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- QR Code Generation Library: This script gives us the power to create QR codes from any text. -->
+    <script src="https://cdn.jsdelivr.net/npm/qrcode@1.4.4/build/qrcode.min.js"></script>
+    
+    <!-- QR Code Scanning Library: This script lets us use the computer or phone's camera to read QR codes. -->
+    <script src="https://unpkg.com/html5-qrcode@2.0.9/dist/html5-qrcode.min.js"></script>
+    
+    <!-- Google Fonts: We're grabbing a nice-looking font called 'Inter' to make our text clean and readable. -->
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+    
+    <!-- --- CUSTOM STYLES --- -->
+    <!-- This is where we write our own small bits of CSS for special things Tailwind can't easily do. -->
+    <style>
+        body {
+            /* We tell the whole page to use the 'Inter' font we downloaded. */
+            font-family: 'Inter', sans-serif;
+        }
+        #qr-reader {
+            /* This styles the box where the camera view will appear for scanning. */
+            border: 2px dashed #cbd5e1;
+            border-radius: 0.5rem;
+            width: 100%;
+            max-width: 500px;
+            margin: 0 auto;
+        }
+        .message-box {
+            /* This makes our pop-up messages fade in and out smoothly. */
+            transition: opacity 0.3s ease-in-out;
+        }
+        .spinner {
+            /* This creates the spinning animation for our loading circle. */
+            border-top-color: #3498db;
+            animation: spin 1s linear infinite;
+        }
+        @keyframes spin {
+            /* This defines the 'spin' animation: a full 360-degree rotation. */
+            to { transform: rotate(360deg); }
+        }
+    </style>
+</head>
+<body class="bg-slate-100 text-slate-800 flex items-center justify-center min-h-screen p-4">
+
+    <!-- This is the main container for our whole application. It's the white box in the middle of the screen. -->
+    <div id="app-container" class="w-full max-w-lg mx-auto bg-white rounded-xl shadow-lg p-6 md:p-8 space-y-6">
+
+        <!-- === VIEW 1: MAIN MENU === -->
+        <!-- This is the first thing the user sees. It has the title and the two main buttons. -->
+        <div id="main-menu" class="text-center space-y-6">
+            <div>
+                <h1 class="text-3xl font-bold text-slate-900">Quick Share</h1>
+                <p class="text-slate-500 mt-2">Share files instantly using QR codes.</p>
+            </div>
+            <div class="flex flex-col md:flex-row gap-4">
+                <button id="share-btn" class="w-full bg-blue-600 text-white font-semibold py-3 px-6 rounded-lg hover:bg-blue-700 transition duration-300 shadow-md">
+                    Share a File
+                </button>
+                <button id="receive-btn" class="w-full bg-slate-600 text-white font-semibold py-3 px-6 rounded-lg hover:bg-slate-700 transition duration-300 shadow-md">
+                    Receive a File
+                </button>
+            </div>
+        </div>
+
+        <!-- === VIEW 2: SHARE A FILE === -->
+        <!-- This view is hidden at first. It appears when the user clicks "Share a File". -->
+        <div id="share-view" class="hidden space-y-6">
+            <div class="flex items-center justify-between">
+                <h2 class="text-2xl font-bold">Share a File</h2>
+                <button id="back-to-menu-share" class="text-sm text-slate-500 hover:text-slate-700">&larr; Back</button>
+            </div>
+            <!-- This is the form where the user will select a file to upload. -->
+            <form id="upload-form" class="space-y-4">
+                <div class="border-2 border-dashed border-slate-300 rounded-lg p-6 text-center">
+                    <!-- This is the actual file input. It's hidden because we use the 'label' to make a prettier button. -->
+                    <!-- The 'name' attribute MUST be "file" to match our backend (upload.single('file')). -->
+                    <input type="file" id="file-input" name="file" class="hidden" required>
+                    <label for="file-input" id="file-label" class="cursor-pointer text-blue-600 font-medium">
+                        Click to select a file
+                    </label>
+                    <p id="file-name" class="mt-2 text-slate-500 text-sm"></p>
+                </div>
+                <button type="submit" class="w-full bg-blue-600 text-white font-semibold py-3 rounded-lg hover:bg-blue-700 transition duration-300 shadow-md">
+                    Generate QR Code
+                </button>
+            </form>
+            <!-- This container is for showing the QR code after it's generated. It's also hidden at first. -->
+            <div id="qr-code-container" class="hidden text-center space-y-4 p-4 bg-slate-50 rounded-lg">
+                <p class="font-semibold">Scan this QR code to download the file.</p>
+                <div id="qrcode" class="flex justify-center"></div>
+                <p class="text-xs text-slate-500">This link will expire soon.</p>
+            </div>
+        </div>
+
+        <!-- === VIEW 3: RECEIVE A FILE === -->
+        <!-- This view is for the person receiving the file. It shows the camera for scanning. -->
+        <div id="receive-view" class="hidden space-y-6">
+            <div class="flex items-center justify-between">
+                <h2 class="text-2xl font-bold">Receive a File</h2>
+                <button id="back-to-menu-receive" class="text-sm text-slate-500 hover:text-slate-700">&larr; Back</button>
+            </div>
+            <!-- The QR code scanning library will put the camera view inside this div. -->
+            <div id="qr-reader"></div>
+            <div id="qr-reader-results" class="text-center text-green-600"></div>
+        </div>
+
+        <!-- === EXTRA UI ELEMENTS === -->
+        <!-- These are special elements that can appear on top of any view. -->
+
+        <!-- Loading Spinner: This is the spinning circle that shows up when something is loading. -->
+        <div id="loading-spinner" class="hidden fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+            <div class="spinner w-16 h-16 border-4 border-slate-200 border-t-blue-500 rounded-full"></div>
+        </div>
+
+        <!-- Custom Message Box: This is for showing error or success pop-up messages. -->
+        <div id="message-box" class="message-box hidden fixed top-5 right-5 bg-red-500 text-white py-2 px-4 rounded-lg shadow-lg opacity-0">
+            <p id="message-text"></p>
+        </div>
+    </div>
+
+    <!-- This is where all our JavaScript lives. It's the code that makes the buttons work and talks to the server. -->
+    <script>
+        // --- STEP 1: GRAB ALL THE HTML ELEMENTS ---
+        // We need to give our JavaScript variables to control the HTML elements on the page.
+        // Think of it like giving names to all the puppets we want to control.
+        const mainMenu = document.getElementById('main-menu');
+        const shareView = document.getElementById('share-view');
+        const receiveView = document.getElementById('receive-view');
+        
+        const shareBtn = document.getElementById('share-btn');
+        const receiveBtn = document.getElementById('receive-btn');
+        const backToMenuShare = document.getElementById('back-to-menu-share');
+        const backToMenuReceive = document.getElementById('back-to-menu-receive');
+        
+        const uploadForm = document.getElementById('upload-form');
+        const fileInput = document.getElementById('file-input');
+        const fileLabel = document.getElementById('file-label');
+        const fileNameDisplay = document.getElementById('file-name');
+        
+        const qrCodeContainer = document.getElementById('qr-code-container');
+        const qrcodeDiv = document.getElementById('qrcode');
+        
+        const qrReaderDiv = document.getElementById('qr-reader');
+        const qrReaderResults = document.getElementById('qr-reader-results');
+
+        const loadingSpinner = document.getElementById('loading-spinner');
+        const messageBox = document.getElementById('message-box');
+        const messageText = document.getElementById('message-text');
+
+        // This variable will hold our QR scanner object once it's created.
+        let html5QrCode = null;
+        // We set a maximum file size of 100 MB.
+        const MAX_FILE_SIZE_MB = 100;
+
+        // --- STEP 2: CREATE FUNCTIONS TO CONTROL THE UI ---
+        // These are reusable blocks of code (functions) that perform specific actions.
+
+        /**
+         * Shows one view (like the main menu) and hides the others.
+         * @param {string} view - The name of the view to show ('share', 'receive', or 'menu').
+         */
+        function showView(view) {
+            // First, hide everything.
+            mainMenu.classList.add('hidden');
+            shareView.classList.add('hidden');
+            receiveView.classList.add('hidden');
+
+            // Then, show only the one we want.
+            if (view === 'share') {
+                shareView.classList.remove('hidden');
+            } else if (view === 'receive') {
+                receiveView.classList.remove('hidden');
+                startQrScanner(); // Start the camera when we go to the receive view.
+            } else {
+                mainMenu.classList.remove('hidden');
+                stopQrScanner(); // Stop the camera if we go back to the menu.
+                resetShareView(); // Clean up the share page.
+            }
+        }
+
+        /**
+         * Shows a pop-up message at the top-right of the screen.
+         * @param {string} message - The text to show in the message box.
+         * @param {boolean} isError - If true, the box is red (error). If false, it's green (success).
+         */
+        function showMessage(message, isError = true) {
+            messageText.textContent = message;
+            messageBox.classList.remove('bg-red-500', 'bg-green-500');
+            messageBox.classList.add(isError ? 'bg-red-500' : 'bg-green-500');
+            messageBox.classList.remove('hidden');
+            // This makes it fade in.
+            setTimeout(() => messageBox.classList.add('opacity-100'), 10); 
+            // After 3 seconds, make it fade out and disappear.
+            setTimeout(() => {
+                messageBox.classList.remove('opacity-100');
+                setTimeout(() => messageBox.classList.add('hidden'), 300);
+            }, 3000);
+        }
+
+        /**
+         * Shows or hides the spinning loading circle.
+         * @param {boolean} show - If true, show the loader. If false, hide it.
+         */
+        function showLoader(show) {
+            loadingSpinner.classList.toggle('hidden', !show);
+        }
+
+        /**
+         * Resets the file sharing page to its original state.
+         */
+        function resetShareView() {
+            uploadForm.reset(); // Clears the selected file.
+            fileNameDisplay.textContent = ''; // Clears the filename text.
+            fileLabel.textContent = 'Click to select a file';
+            qrCodeContainer.classList.add('hidden'); // Hides the QR code.
+            qrcodeDiv.innerHTML = ''; // Removes the old QR code image.
+        }
+
+        // --- STEP 3: ADD EVENT LISTENERS (MAKE BUTTONS WORK) ---
+        // We tell the browser to "listen" for clicks on our buttons and then run a function.
+
+        shareBtn.addEventListener('click', () => showView('share'));
+        receiveBtn.addEventListener('click', () => showView('receive'));
+        backToMenuShare.addEventListener('click', () => showView('menu'));
+        backToMenuReceive.addEventListener('click', () => showView('menu'));
+
+        // Listen for when a user chooses a file.
+        fileInput.addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (file) {
+                // Check if the file is too big.
+                if (file.size > MAX_FILE_SIZE_MB * 1024 * 1024) {
+                    showMessage(`File is too large. Max size is ${MAX_FILE_SIZE_MB} MB.`);
+                    fileInput.value = ''; // Clear the selection.
+                    return;
+                }
+                // If the file is okay, show its name on the screen.
+                fileNameDisplay.textContent = `Selected: ${file.name}`;
+                fileLabel.textContent = 'Change file';
+            }
+        });
+
+        // --- SENDER LOGIC: UPLOADING THE FILE ---
+        // This is what happens when the user clicks "Generate QR Code".
+        uploadForm.addEventListener('submit', async (e) => {
+            e.preventDefault(); // Prevents the page from reloading, which is the default form behavior.
+            
+            const file = fileInput.files[0];
+            if (!file) {
+                showMessage('Please select a file first.');
+                return;
+            }
+
+            showLoader(true); // Show the spinning circle.
+
+            // FormData is a special object for sending files and form data to a server.
+            const formData = new FormData();
+            formData.append('file', file); // The key 'file' must match what the server expects.
+
+            try {
+                // Use the 'fetch' API to send the file to our server's /upload endpoint.
+                const response = await fetch('/upload', {
+                    method: 'POST',
+                    body: formData,
+                });
+
+                // If the server sends back an error (like "file too large"), handle it here.
+                if (!response.ok) {
+                    const errorData = await response.json().catch(() => ({}));
+                    throw new Error(errorData.error || `Server error: ${response.status}`);
+                }
+
+                // If the upload was successful, the server sends back the download link.
+                const result = await response.json();
+                
+                // Use the link from the server to create the QR code.
+                generateQrCode(result.downloadLink);
+
+            } catch (error) {
+                console.error('Upload failed:', error);
+                showMessage(`Upload failed: ${error.message}`);
+            } finally {
+                // No matter what happens (success or error), always hide the loader.
+                showLoader(false);
+            }
+        });
+
+        /**
+         * Creates a QR code and displays it on the page.
+         * @param {string} link - The URL or text to encode in the QR code.
+         */
+        function generateQrCode(link) {
+            qrcodeDiv.innerHTML = ''; // Clear any old QR code.
+            QRCode.toCanvas(link, { errorCorrectionLevel: 'H', width: 256 }, (err, canvas) => {
+                if (err) {
+                    console.error(err);
+                    showMessage('Failed to generate QR code.');
+                    return;
+                }
+                // Add the new QR code (which is a <canvas> element) to our page.
+                qrcodeDiv.appendChild(canvas);
+                qrCodeContainer.classList.remove('hidden'); // Make the QR code section visible.
+            });
+        }
+
+        // --- RECEIVER LOGIC: SCANNING THE QR CODE ---
+        
+        /**
+         * Starts the camera and begins scanning for QR codes.
+         */
+        function startQrScanner() {
+            if (!html5QrCode) {
+                 html5QrCode = new Html5Qrcode("qr-reader");
+            }
+            qrReaderResults.textContent = "Point your camera at a QR code.";
+
+            // Tell the scanner to use the back camera ('environment').
+            html5QrCode.start({ facingMode: "environment" }, { fps: 10, qrbox: 250 }, onScanSuccess, onScanFailure)
+                .catch(err => {
+                    console.error("Unable to start scanning.", err);
+                    showMessage("Could not access camera. Please grant permission.");
+                });
+        }
+
+        /**
+         * Stops the camera from scanning.
+         */
+        function stopQrScanner() {
+            if (html5QrCode && html5QrCode.isScanning) {
+                html5QrCode.stop().catch(err => console.error("Failed to stop QR Code scanning.", err));
+            }
+        }
+
+        /**
+         * This function runs when a QR code is successfully scanned.
+         * @param {string} decodedText - The text that was read from the QR code (our download link).
+         */
+        function onScanSuccess(decodedText, decodedResult) {
+            console.log(`Scan result: ${decodedText}`);
+            qrReaderResults.textContent = `Found link! Opening...`;
+            stopQrScanner(); // Stop the camera.
+            
+            // This is the magic part for the receiver. It tells the browser to go to the download link.
+            // Our server will see this and start the file download.
+            window.location.href = decodedText;
+        }
+
+        /**
+         * This function runs if the scanner sees something but it's not a valid QR code. We do nothing here.
+         */
+        function onScanFailure(error) { /* Do nothing */ }
+    </script>
+</body>
+</html>
